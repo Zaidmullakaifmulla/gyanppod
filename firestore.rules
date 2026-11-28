@@ -1,0 +1,196 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidContentHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() <= 160
+        && data.email is string && data.email.size() <= 254
+        && data.photoURL is string && data.photoURL.size() <= 1024
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPodcastEpisode(data, userId, episodeId) {
+      return data.keys().hasAll([
+          'ownerId', 'contentHash', 'sourceType', 'sourceFileName', 'sourceText',
+          'imageCount', 'topic', 'language', 'durationTarget', 'projectName',
+          'script', 'quiz', 'hasAudio', 'audioChunkCount', 'audioMimeType',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'contentHash', 'sourceType', 'sourceFileName', 'sourceText',
+          'imageCount', 'topic', 'language', 'durationTarget', 'projectName',
+          'script', 'quiz', 'hasAudio', 'audioChunkCount', 'audioMimeType',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && isValidContentHash(data.contentHash) && data.contentHash == episodeId
+        && data.sourceType is string && data.sourceType in ['text', 'pdf', 'images', 'mixed']
+        && data.sourceFileName is string && data.sourceFileName.size() <= 260
+        && data.sourceText is string && data.sourceText.size() <= 200000
+        && data.imageCount is int && data.imageCount >= 0 && data.imageCount <= 20
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 300
+        && data.language is string && data.language in ['English', 'Hindi', 'Telugu', 'Kannada']
+        && data.durationTarget is string && data.durationTarget in ['2 Minutes', '5 Minutes', '10 Minutes']
+        && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 200
+        && data.script is list && data.script.size() >= 1 && data.script.size() <= 200 && data.script[0] is map
+        && data.quiz is list && data.quiz.size() >= 0 && data.quiz.size() <= 30 && (data.quiz.size() == 0 || data.quiz[0] is map)
+        && data.hasAudio is bool
+        && data.audioChunkCount is int && data.audioChunkCount >= 0 && data.audioChunkCount <= 120
+        && data.audioMimeType is string && data.audioMimeType.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAudioChunk(data, userId, episodeId) {
+      return data.keys().hasAll(['ownerId', 'episodeId', 'chunkIndex', 'data', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'episodeId', 'chunkIndex', 'data', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && isValidContentHash(data.episodeId) && data.episodeId == episodeId
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 119
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 500000
+        && data.createdAt is timestamp;
+    }
+
+    // --- Private User Profiles ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+
+      allow delete: if false;
+
+      // --- Per-User Podcast Episodes & Instant Content-Hash Cache ---
+      match /episodes/{episodeId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidContentHash(episodeId)
+          && request.auth.uid == userId
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isSignedIn()
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidContentHash(episodeId)
+          && request.auth.uid == userId
+          && isValidPodcastEpisode(incoming(), userId, episodeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidContentHash(episodeId)
+          && request.auth.uid == userId
+          && isValidPodcastEpisode(incoming(), userId, episodeId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().contentHash == existing().contentHash
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            // Action: Touch last-accessed timestamp on cache hit
+            incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+            // Action: Attach generated audio chunk metadata
+            || incoming().diff(existing()).affectedKeys().hasOnly(['hasAudio', 'audioChunkCount', 'audioMimeType', 'updatedAt'])
+            // Action: Explicit user regeneration of script, quiz, and audio
+            || incoming().diff(existing()).affectedKeys().hasOnly(['topic', 'projectName', 'script', 'quiz', 'hasAudio', 'audioChunkCount', 'audioMimeType', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidContentHash(episodeId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        // --- Chunked WAV Audio Subcollection ---
+        match /audioChunks/{chunkId} {
+          allow get: if isSignedIn()
+            && isValidId(userId)
+            && isValidContentHash(episodeId)
+            && isValidId(chunkId)
+            && request.auth.uid == userId
+            && (resource == null || existing().ownerId == request.auth.uid);
+
+          allow list: if isSignedIn()
+            && isValidId(userId)
+            && isValidContentHash(episodeId)
+            && request.auth.uid == userId
+            && existing().ownerId == request.auth.uid;
+
+          allow create: if isVerifiedUser()
+            && isValidId(userId)
+            && isValidContentHash(episodeId)
+            && isValidId(chunkId)
+            && request.auth.uid == userId
+            && isValidAudioChunk(incoming(), userId, episodeId)
+            && incoming().createdAt == request.time
+            && get(/databases/$(database)/documents/users/$(userId)/episodes/$(episodeId)).data.ownerId == request.auth.uid;
+
+          allow update: if false;
+
+          allow delete: if isVerifiedUser()
+            && isValidId(userId)
+            && isValidContentHash(episodeId)
+            && isValidId(chunkId)
+            && request.auth.uid == userId
+            && existing().ownerId == request.auth.uid;
+        }
+      }
+    }
+  }
+}

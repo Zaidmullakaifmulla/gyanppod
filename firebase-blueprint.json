@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile document for an authenticated GyanPod user. Serves as the root ownership gate for user episodes.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address (private PII).",
+          "minLength": 0,
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile photo URL.",
+          "minLength": 0,
+          "maxLength": 1024
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "PodcastEpisode": {
+      "title": "PodcastEpisode",
+      "description": "Stored educational podcast episode keyed deterministically by SHA-256 contentHash for instant per-user caching and history.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "contentHash": {
+          "type": "string",
+          "description": "Deterministic SHA-256 hex digest of source content, language, and duration target.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "sourceType": {
+          "type": "string",
+          "description": "Type of study material provided by the user.",
+          "enum": ["text", "pdf", "images", "mixed"]
+        },
+        "sourceFileName": {
+          "type": "string",
+          "description": "Original PDF or source filename if uploaded.",
+          "minLength": 0,
+          "maxLength": 260
+        },
+        "sourceText": {
+          "type": "string",
+          "description": "Stored source notes or extracted PDF text.",
+          "minLength": 0,
+          "maxLength": 200000
+        },
+        "imageCount": {
+          "type": "integer",
+          "description": "Count of visual study slides/images submitted with the request."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Generated podcast topic title.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "language": {
+          "type": "string",
+          "description": "Target podcast language.",
+          "enum": ["English", "Hindi", "Telugu", "Kannada"]
+        },
+        "durationTarget": {
+          "type": "string",
+          "description": "Target episode length.",
+          "enum": ["2 Minutes", "5 Minutes", "10 Minutes"]
+        },
+        "projectName": {
+          "type": "string",
+          "description": "Generated project display name.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "script": {
+          "type": "array",
+          "description": "Generated two-speaker podcast dialogue turns."
+        },
+        "quiz": {
+          "type": "array",
+          "description": "Generated multiple-choice assessment questions."
+        },
+        "hasAudio": {
+          "type": "boolean",
+          "description": "Whether chunked WAV audio has been stored in audioChunks."
+        },
+        "audioChunkCount": {
+          "type": "integer",
+          "description": "Number of base64 WAV chunks stored in the audioChunks subcollection."
+        },
+        "audioMimeType": {
+          "type": "string",
+          "description": "MIME type of the stored audio (e.g. audio/wav).",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this episode was first cached."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this episode was last updated or replayed."
+        }
+      },
+      "required": [
+        "ownerId",
+        "contentHash",
+        "sourceType",
+        "sourceFileName",
+        "sourceText",
+        "imageCount",
+        "topic",
+        "language",
+        "durationTarget",
+        "projectName",
+        "script",
+        "quiz",
+        "hasAudio",
+        "audioChunkCount",
+        "audioMimeType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AudioChunk": {
+      "title": "AudioChunk",
+      "description": "Immutable base64-encoded WAV audio slice stored under an episode to stay safely below Firestore's 1MB document limit.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "episodeId": {
+          "type": "string",
+          "description": "Parent episode document ID (contentHash).",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based sequential chunk index."
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64 slice of the WAV audio file.",
+          "minLength": 1,
+          "maxLength": 500000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the chunk was written."
+        }
+      },
+      "required": ["ownerId", "episodeId", "chunkIndex", "data", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile document for each authenticated user."
+    },
+    "/users/{userId}/episodes/{episodeId}": {
+      "schema": { "$ref": "#/entities/PodcastEpisode" },
+      "description": "Per-user podcast history and content-hash cache (episodeId == SHA-256 contentHash)."
+    },
+    "/users/{userId}/episodes/{episodeId}/audioChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/AudioChunk" },
+      "description": "Ordered base64 audio chunks for offline/instant replay of a user's stored episode."
+    }
+  }
+}

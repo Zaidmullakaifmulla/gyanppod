@@ -1,0 +1,8 @@
+{
+  "name": "GyanPod: Multilingual Educational Podcast Engine",
+  "description": "Convert multimodal inputs into interactive, cinematic audio podcasts and quizzes using Google's Gemini AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
