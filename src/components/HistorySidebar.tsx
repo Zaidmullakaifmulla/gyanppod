@@ -9,6 +9,7 @@ import {
   Headphones,
   X,
   Clock,
+  Mic2,
 } from 'lucide-react';
 import { StoredEpisode } from '../types';
 
@@ -87,9 +88,9 @@ export function HistorySidebar({
     .toUpperCase();
 
   const sidebarContent = (
-    <aside className="h-full w-[280px] bg-white border-r border-slate-200/80 flex flex-col">
+    <aside className="h-full w-[288px] bg-white border-r border-slate-200/90 flex flex-col">
       {/* Brand + New Episode */}
-      <div className="p-4 border-b border-slate-200/80 space-y-3">
+      <div className="p-4 border-b border-slate-200/80 space-y-3.5">
         <div className="flex items-center justify-between">
           <button
             type="button"
@@ -97,9 +98,14 @@ export function HistorySidebar({
               onNewEpisode();
               onCloseMobile();
             }}
-            className="font-display text-xl font-semibold tracking-tight text-slate-900 cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-2.5 cursor-pointer whitespace-nowrap group"
           >
-            GyanPod
+            <span className="w-8 h-8 rounded-xl bg-[#0b1120] text-white flex items-center justify-center group-hover:bg-blue-700 transition-colors">
+              <Mic2 className="w-4 h-4" />
+            </span>
+            <span className="font-display text-xl font-semibold tracking-tight text-slate-900">
+              GyanPod
+            </span>
           </button>
           <button
             type="button"
@@ -117,7 +123,7 @@ export function HistorySidebar({
             onNewEpisode();
             onCloseMobile();
           }}
-          className="w-full py-2.5 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full py-2.5 px-3.5 rounded-xl bg-[#0b1120] hover:bg-blue-700 text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>New Episode</span>
@@ -125,10 +131,10 @@ export function HistorySidebar({
       </div>
 
       {/* Search & Library Count */}
-      <div className="px-4 pt-4 pb-2 space-y-2.5">
+      <div className="px-4 pt-4 pb-2.5 space-y-2.5">
         <div className="flex items-center justify-between text-xs text-slate-500">
-          <span className="font-semibold text-slate-700">Your Library</span>
-          <span className="font-mono tabular-nums">{episodes.length} saved</span>
+          <span className="font-semibold text-slate-800">Saved Library</span>
+          <span className="font-mono tabular-nums text-slate-400">{episodes.length}</span>
         </div>
 
         <div className="relative">
@@ -138,30 +144,27 @@ export function HistorySidebar({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search episodes or PDFs..."
-            className="w-full pl-8 pr-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
+            className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
           />
         </div>
       </div>
 
       {/* Episode List */}
-      <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-1 studio-scrollbar">
+      <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-1.5 studio-scrollbar">
         {isLoadingHistory ? (
           <div className="space-y-2 px-1.5 py-2">
             {[0, 1, 2, 3].map((idx) => (
-              <div
-                key={idx}
-                className="h-16 rounded-xl bg-slate-100 animate-pulse"
-              />
+              <div key={idx} className="h-16 rounded-xl bg-slate-100 animate-pulse" />
             ))}
           </div>
         ) : filteredEpisodes.length === 0 ? (
-          <div className="px-3 py-8 text-center space-y-2">
-            <p className="text-xs font-medium text-slate-600">
-              {episodes.length === 0 ? 'No saved episodes yet' : 'No matching episodes'}
+          <div className="px-3 py-10 text-center space-y-2">
+            <p className="text-xs font-semibold text-slate-700">
+              {episodes.length === 0 ? 'Your studio archive is empty' : 'No matching episodes'}
             </p>
             <p className="text-xs text-slate-400 leading-relaxed">
               {episodes.length === 0
-                ? 'Generated podcasts, source notes, and audio are automatically saved here.'
+                ? 'Generated dialogues, source notes, quizzes, and audio are saved automatically.'
                 : 'Try searching by topic, language, or PDF filename.'}
             </p>
           </div>
@@ -184,15 +187,15 @@ export function HistorySidebar({
                     onCloseMobile();
                   }
                 }}
-                className={`group relative rounded-xl px-3 py-2.5 transition-colors cursor-pointer ${
+                className={`group relative rounded-xl px-3.5 py-3 transition-all cursor-pointer border ${
                   isActive
-                    ? 'bg-blue-50/90 text-slate-900'
-                    : 'hover:bg-slate-100/80 text-slate-700'
+                    ? 'bg-blue-50/80 border-blue-200/90 text-slate-900'
+                    : 'bg-transparent border-transparent hover:bg-slate-50 hover:border-slate-200/70 text-slate-700'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <p
-                    className={`text-sm leading-snug truncate ${
+                    className={`text-[13px] leading-snug truncate ${
                       isActive ? 'font-semibold text-blue-950' : 'font-medium text-slate-900'
                     }`}
                     title={episode.topic}
@@ -211,22 +214,22 @@ export function HistorySidebar({
                 </div>
 
                 {episode.sourceFileName && (
-                  <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-0.5 truncate">
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-1 truncate">
                     <FileText className="w-3 h-3 shrink-0 text-slate-400" />
                     <span className="truncate">{episode.sourceFileName}</span>
                   </div>
                 )}
 
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-1.5 tabular-nums">
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-2 tabular-nums">
                   <span>{episode.language}</span>
                   <span aria-hidden="true">·</span>
                   <span>{episode.durationTarget.replace(' Minutes', 'm')}</span>
                   {episode.hasAudio && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-0.5 text-emerald-700">
+                      <span className="inline-flex items-center gap-0.5 font-medium text-emerald-700">
                         <Headphones className="w-3 h-3" />
-                        Audio
+                        WAV
                       </span>
                     </>
                   )}
@@ -242,7 +245,7 @@ export function HistorySidebar({
       </div>
 
       {/* Signed-in User Account Footer */}
-      <div className="p-3.5 border-t border-slate-200/80 bg-slate-50/70">
+      <div className="p-3.5 border-t border-slate-200/80 bg-slate-50/80">
         <div className="flex items-center gap-2.5">
           {user.photoURL && !avatarError ? (
             <img
@@ -253,7 +256,7 @@ export function HistorySidebar({
               className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
             />
           ) : (
-            <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-full bg-[#0b1120] text-white text-xs font-semibold flex items-center justify-center shrink-0">
               {initials}
             </div>
           )}
@@ -281,14 +284,12 @@ export function HistorySidebar({
 
   return (
     <>
-      {/* Desktop persistent sidebar */}
       <div className="hidden lg:block shrink-0 h-screen sticky top-0">{sidebarContent}</div>
 
-      {/* Mobile slide-over drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/40 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-[1px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />

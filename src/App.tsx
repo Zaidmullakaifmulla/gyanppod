@@ -9,9 +9,12 @@ import * as pdfjs from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import {
   AlertCircle,
+  ArrowUpRight,
   BookOpen,
-  CheckCircle2,
+  Check,
+  Copy,
   FileText,
+  Headphones,
   History,
   Image as ImageIcon,
   Loader2,
@@ -40,17 +43,22 @@ import { AuthLanding } from './components/AuthLanding';
 import { HistorySidebar } from './components/HistorySidebar';
 import { AudioDeck } from './components/AudioDeck';
 import { QuizPanel } from './components/QuizPanel';
+import studioBannerImg from './assets/images/studio_composer_banner_1795875501220.jpg';
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorker;
 
-const LANGUAGES: Language[] = [
-  Language.ENGLISH,
-  Language.HINDI,
-  Language.TELUGU,
-  Language.KANNADA,
+const LANGUAGE_OPTIONS: { value: Language; nativeScript: string; subtitle: string }[] = [
+  { value: Language.ENGLISH, nativeScript: 'Aa', subtitle: 'English' },
+  { value: Language.HINDI, nativeScript: 'हिन्दी', subtitle: 'Hindi' },
+  { value: Language.TELUGU, nativeScript: 'తెలుగు', subtitle: 'Telugu' },
+  { value: Language.KANNADA, nativeScript: 'ಕನ್ನಡ', subtitle: 'Kannada' },
 ];
 
-const DURATIONS: DurationTarget[] = ['2 Minutes', '5 Minutes', '10 Minutes'];
+const DURATION_OPTIONS: { value: DurationTarget; shortLabel: string; wordEstimate: string }[] = [
+  { value: '2 Minutes', shortLabel: '2 min', wordEstimate: '~320 words' },
+  { value: '5 Minutes', shortLabel: '5 min', wordEstimate: '~800 words' },
+  { value: '10 Minutes', shortLabel: '10 min', wordEstimate: '~1,600 words' },
+];
 
 export default function App() {
   // Authentication state
@@ -71,6 +79,8 @@ export default function App() {
   const [language, setLanguage] = useState<Language>(Language.ENGLISH);
   const [duration, setDuration] = useState<DurationTarget>('2 Minutes');
   const [isReadingPdf, setIsReadingPdf] = useState(false);
+  const [isDragActive, setIsDragActive] = useState(false);
+  const [bannerImgFailed, setBannerImgFailed] = useState(false);
 
   // Live cache match preview (detects if current PDF/text + settings already exist in user library)
   const [matchingCachedEpisode, setMatchingCachedEpisode] = useState<StoredEpisode | null>(null);
@@ -78,6 +88,8 @@ export default function App() {
   // Active workspace / episode playback state
   const [activeEpisode, setActiveEpisode] = useState<StoredEpisode | null>(null);
   const [activeTab, setActiveTab] = useState<'episode' | 'source'>('episode');
+  const [speakerFilter, setSpeakerFilter] = useState<'all' | 'expert' | 'student'>('all');
+  const [copiedTarget, setCopiedTarget] = useState<'transcript' | 'source' | null>(null);
   const [loadedFromCache, setLoadedFromCache] = useState(false);
   const [status, setStatus] = useState<'idle' | 'generating' | 'error'>('idle');
   const [statusMessage, setStatusMessage] = useState('');
@@ -234,6 +246,7 @@ export default function App() {
       const requestId = ++activeRequestIdRef.current;
       setActiveEpisode(episode);
       setActiveTab('episode');
+      setSpeakerFilter('all');
       setLoadedFromCache(Boolean(options?.fromCacheMatch));
       setStatus('idle');
       setErrorMessage(null);
@@ -304,10 +317,7 @@ export default function App() {
     [user, replaceAudioUrl]
   );
 
-  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const processPdfFile = async (file: File) => {
     setErrorMessage(null);
     setIsReadingPdf(true);
     try {
@@ -339,31 +349,56 @@ export default function App() {
       setErrorMessage('Failed to extract text from this PDF. Please try another file.');
     } finally {
       setIsReadingPdf(false);
-      e.target.value = '';
     }
+  };
+
+  const processImageFiles = (files: File[]) => {
+    const remainingSlots = Math.max(0, 10 - images.length);
+    files.slice(0, remainingSlots).forEach((file: File) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          setImages((prev) => [
+            ...prev,
+            { data: reader.result as string, mimeType: file.type, name: file.name },
+          ]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processPdfFile(file);
+    e.target.value = '';
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
-
-    const remainingSlots = Math.max(0, 10 - images.length);
-    Array.from(files)
-      .slice(0, remainingSlots)
-      .forEach((file: File) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (typeof reader.result === 'string') {
-            setImages((prev) => [
-              ...prev,
-              { data: reader.result as string, mimeType: file.type, name: file.name },
-            ]);
-          }
-        };
-        reader.readAsDataURL(file);
-      });
-
+    processImageFiles(Array.from(files));
     e.target.value = '';
+  };
+
+  const handleDropFiles = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragActive(false);
+    const droppedFiles: File[] = Array.from(e.dataTransfer.files ?? []);
+    if (droppedFiles.length === 0) return;
+
+    const pdfFile = droppedFiles.find(
+      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
+    const imageFiles = droppedFiles.filter((f) => f.type.startsWith('image/'));
+
+    if (pdfFile) {
+      await processPdfFile(pdfFile);
+    }
+    if (imageFiles.length > 0) {
+      processImageFiles(imageFiles);
+    }
   };
 
   const detectSourceType = (): SourceType => {
@@ -455,6 +490,7 @@ export default function App() {
 
       setActiveEpisode(savedEpisode);
       setActiveTab('episode');
+      setSpeakerFilter('all');
       setLoadedFromCache(false);
       setStatus('idle');
       setStatusMessage('');
@@ -520,11 +556,30 @@ export default function App() {
     activeRequestIdRef.current += 1;
     setActiveEpisode(null);
     setActiveTab('episode');
+    setSpeakerFilter('all');
     setLoadedFromCache(false);
     setStatus('idle');
     setErrorMessage(null);
     replaceAudioUrl(null);
     setIsAudioLoading(false);
+  };
+
+  const handleCopyText = async (target: 'transcript' | 'source') => {
+    if (!activeEpisode) return;
+    const textToCopy =
+      target === 'transcript'
+        ? activeEpisode.script.map((t) => `${t.speaker}: ${t.dialogue}`).join('\n\n')
+        : activeEpisode.sourceText;
+    if (!textToCopy) return;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopiedTarget(target);
+      window.setTimeout(() => {
+        setCopiedTarget((prev) => (prev === target ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
   };
 
   const wordCount = useMemo(() => {
@@ -533,12 +588,23 @@ export default function App() {
     return trimmed.split(/\s+/).length;
   }, [textInput]);
 
+  const activeDurationMeta = useMemo(
+    () => DURATION_OPTIONS.find((d) => d.value === duration) || DURATION_OPTIONS[0],
+    [duration]
+  );
+
+  const filteredScript = useMemo(() => {
+    if (!activeEpisode) return [];
+    if (speakerFilter === 'all') return activeEpisode.script;
+    return activeEpisode.script.filter((turn) => turn.speaker.toLowerCase() === speakerFilter);
+  }, [activeEpisode, speakerFilter]);
+
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="flex items-center gap-3 text-slate-500 text-sm">
+      <div className="min-h-screen studio-canvas flex items-center justify-center">
+        <div className="flex items-center gap-3 text-slate-600 text-sm bg-white border border-slate-200 rounded-xl px-5 py-3 shadow-xs">
           <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
-          <span>Loading studio...</span>
+          <span>Opening studio workspace...</span>
         </div>
       </div>
     );
@@ -551,7 +617,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+    <div className="min-h-screen studio-canvas text-slate-900 flex">
       <HistorySidebar
         user={user}
         episodes={episodes}
@@ -568,7 +634,7 @@ export default function App() {
       {/* Main Workspace Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Clean Contextual Top Bar */}
-        <header className="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 h-14 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -579,12 +645,12 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm text-slate-500 min-w-0">
-              <span className="font-medium text-slate-900 whitespace-nowrap">
+              <span className="font-semibold text-slate-900 whitespace-nowrap">
                 {activeEpisode ? 'Library' : 'Studio'}
               </span>
               <span aria-hidden="true">/</span>
               <span className="truncate">
-                {activeEpisode ? activeEpisode.topic : 'New Episode'}
+                {activeEpisode ? activeEpisode.topic : 'New Broadcast'}
               </span>
             </div>
           </div>
@@ -595,20 +661,22 @@ export default function App() {
                 type="button"
                 onClick={() => void handleGenerate(true)}
                 disabled={status === 'generating'}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${status === 'generating' ? 'animate-spin' : ''}`} />
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${status === 'generating' ? 'animate-spin' : ''}`}
+                />
                 Regenerate
               </button>
             )}
           </div>
         </header>
 
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 lg:py-10">
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-7 lg:py-9">
           {errorMessage && (
             <div
               role="alert"
-              className="mb-6 flex items-start justify-between gap-3 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm"
+              className="mb-6 flex items-start justify-between gap-3 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-sm"
             >
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -626,51 +694,109 @@ export default function App() {
           )}
 
           {!activeEpisode ? (
-            /* STUDIO COMPOSER VIEW */
-            <div className="space-y-8">
-              <div className="space-y-2 max-w-2xl">
-                <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 [text-wrap:balance]">
-                  Create a new study podcast
-                </h1>
-                <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-                  Upload a PDF, paste lecture notes, or attach diagram slides. Everything is archived
-                  to your personal library—re-submitting the same material opens your saved episode
-                  instantly.
-                </p>
-              </div>
+            /* =====================================================
+               INPUT INTERFACE: ARCHITECTURAL STUDIO COMPOSER
+               ===================================================== */
+            <div className="space-y-7">
+              {/* Studio Stage Banner */}
+              <section className="relative rounded-3xl overflow-hidden bg-[#0b1120] border border-slate-800/90 shadow-lg shadow-slate-950/10">
+                {!bannerImgFailed && (
+                  <img
+                    src={studioBannerImg}
+                    alt="Minimalist acoustic broadcast studio console and microphone"
+                    referrerPolicy="no-referrer"
+                    onError={() => setBannerImgFailed(true)}
+                    className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-r from-[#0b1120] via-[#0b1120]/85 to-[#0b1120]/35" />
 
-              <div className="grid lg:grid-cols-12 gap-8 items-start">
-                {/* Left 7 cols: Source Material Input */}
-                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-6">
-                  <div className="flex items-center justify-between gap-4">
+                <div className="relative z-10 p-6 sm:p-8 lg:p-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                  <div className="space-y-3 max-w-xl">
+                    <p className="text-xs font-mono tracking-wide text-blue-300">
+                      Production Desk · Two-Host Studio Synthesis
+                    </p>
+                    <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-white leading-[1.08] [text-wrap:balance]">
+                      Transform study material into a broadcast episode.
+                    </h1>
+                    <p className="text-sm text-slate-300 leading-relaxed max-w-lg">
+                      Drop a PDF chapter, paste lecture notes, or attach slides. Previously
+                      submitted material retrieves your saved script, quiz, and audio instantly.
+                    </p>
+                  </div>
+
+                  {/* Quiet unboxed live session telemetry */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-slate-300 lg:text-right">
+                    <span className="text-white font-medium">{language}</span>
+                    <span aria-hidden="true" className="text-slate-600">
+                      ·
+                    </span>
+                    <span>
+                      {activeDurationMeta.shortLabel} ({activeDurationMeta.wordEstimate})
+                    </span>
+                    <span aria-hidden="true" className="text-slate-600">
+                      ·
+                    </span>
+                    <span>{wordCount.toLocaleString()} words loaded</span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Main 2-Column Composer Workspace */}
+              <div className="grid lg:grid-cols-12 gap-7 items-start">
+                {/* Left 7 Cols: Interactive Source Intake Desk */}
+                <section
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragActive(true);
+                  }}
+                  onDragLeave={() => setIsDragActive(false)}
+                  onDrop={(e) => void handleDropFiles(e)}
+                  className={`lg:col-span-7 bg-white rounded-3xl p-6 sm:p-7 space-y-6 border transition-all duration-150 ${
+                    isDragActive
+                      ? 'border-blue-600 ring-4 ring-blue-600/10'
+                      : 'border-slate-200/90 shadow-sm shadow-slate-900/[0.03]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-4">
                     <div>
-                      <h2 className="text-base font-semibold text-slate-900">Source Material</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Extract from PDF, paste text, or attach study visuals
+                      <h2 className="font-display text-xl font-semibold text-slate-900">
+                        Source Material Intake
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Drag and drop files here, upload a PDF or slides, or paste notes directly
                       </p>
                     </div>
-                    {wordCount > 0 && (
-                      <span className="font-mono text-xs text-slate-400 tabular-nums whitespace-nowrap">
-                        {wordCount.toLocaleString()} words
-                      </span>
+                    {(textInput.trim() || sourceFileName || images.length > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTextInput('');
+                          setSourceFileName('');
+                          setImages([]);
+                        }}
+                        className="text-xs font-medium text-slate-400 hover:text-slate-900 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Clear all
+                      </button>
                     )}
                   </div>
 
-                  {/* Upload Actions Row */}
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-50 hover:border-blue-500 transition-colors cursor-pointer">
-                      <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                  {/* Dual Tactile Upload Cards */}
+                  <div className="grid sm:grid-cols-2 gap-3.5">
+                    <label className="group flex items-center gap-3.5 p-4 rounded-2xl border border-slate-200/90 bg-slate-50/70 hover:bg-blue-50/40 hover:border-blue-400 transition-all duration-150 cursor-pointer">
+                      <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 group-hover:border-blue-200 group-hover:bg-blue-600 group-hover:text-white text-blue-700 flex items-center justify-center shrink-0 transition-colors">
                         {isReadingPdf ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
+                          <Loader2 className="w-5 h-5 animate-spin" />
                         ) : (
-                          <FileText className="w-4 h-4 text-blue-700" />
+                          <FileText className="w-5 h-5" />
                         )}
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">
-                          {isReadingPdf ? 'Reading PDF...' : 'Upload PDF Document'}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-slate-900 truncate">
+                          {isReadingPdf ? 'Extracting PDF...' : 'Import PDF'}
                         </p>
-                        <p className="text-[11px] text-slate-500 truncate">
+                        <p className="text-xs text-slate-500 truncate mt-0.5">
                           {sourceFileName || 'Chapters, papers, handouts'}
                         </p>
                       </div>
@@ -682,18 +808,18 @@ export default function App() {
                       />
                     </label>
 
-                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-50 hover:border-blue-500 transition-colors cursor-pointer">
-                      <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
-                        <ImageIcon className="w-4 h-4 text-blue-700" />
+                    <label className="group flex items-center gap-3.5 p-4 rounded-2xl border border-slate-200/90 bg-slate-50/70 hover:bg-blue-50/40 hover:border-blue-400 transition-all duration-150 cursor-pointer">
+                      <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 group-hover:border-blue-200 group-hover:bg-blue-600 group-hover:text-white text-blue-700 flex items-center justify-center shrink-0 transition-colors">
+                        <ImageIcon className="w-5 h-5" />
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">
-                          Attach Slides or Diagrams
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-slate-900 truncate">
+                          Attach Visuals
                         </p>
-                        <p className="text-[11px] text-slate-500 truncate">
+                        <p className="text-xs text-slate-500 truncate mt-0.5">
                           {images.length > 0
-                            ? `${images.length} image${images.length > 1 ? 's' : ''} attached`
-                            : 'PNG, JPG, or lecture screenshots'}
+                            ? `${images.length} slide${images.length > 1 ? 's' : ''} attached`
+                            : 'Diagrams, charts, slides'}
                         </p>
                       </div>
                       <input
@@ -706,12 +832,12 @@ export default function App() {
                     </label>
                   </div>
 
-                  {/* Active Source File Indicator */}
+                  {/* Active Uploaded PDF Strip */}
                   {sourceFileName && (
-                    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                      <div className="flex items-center gap-2 min-w-0 text-slate-700">
+                    <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-blue-50/70 border border-blue-200/80 text-xs">
+                      <div className="flex items-center gap-2.5 min-w-0 text-blue-950">
                         <Upload className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                        <span className="font-medium truncate">{sourceFileName}</span>
+                        <span className="font-semibold truncate">{sourceFileName}</span>
                       </div>
                       <button
                         type="button"
@@ -719,40 +845,60 @@ export default function App() {
                           setSourceFileName('');
                           setTextInput('');
                         }}
-                        className="text-slate-500 hover:text-slate-900 font-medium cursor-pointer shrink-0"
+                        className="text-blue-700 hover:text-blue-950 font-semibold cursor-pointer shrink-0"
                       >
-                        Clear
+                        Remove
                       </button>
                     </div>
                   )}
 
-                  {/* Text Area */}
+                  {/* Editorial Manuscript Textarea */}
                   <div className="space-y-2">
-                    <label
-                      htmlFor="study-material-input"
-                      className="block text-xs font-medium text-slate-700"
-                    >
-                      Study Notes or Extracted PDF Text
-                    </label>
-                    <textarea
-                      id="study-material-input"
-                      rows={9}
-                      value={textInput}
-                      onChange={(e) => setTextInput(e.target.value)}
-                      placeholder="Paste lecture notes, textbook excerpts, or upload a PDF above..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-blue-600 focus:outline-none p-4 text-sm text-slate-900 placeholder:text-slate-400 leading-relaxed resize-y transition-colors"
-                    />
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="study-material-input"
+                        className="text-xs font-semibold text-slate-700"
+                      >
+                        Study Notes & Extracted Manuscript
+                      </label>
+                      {isDragActive && (
+                        <span className="text-xs font-medium text-blue-700">
+                          Drop PDF or images to load
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/50 focus-within:bg-white focus-within:border-blue-600 focus-within:ring-4 focus-within:ring-blue-600/8 transition-all overflow-hidden">
+                      <textarea
+                        id="study-material-input"
+                        rows={10}
+                        value={textInput}
+                        onChange={(e) => setTextInput(e.target.value)}
+                        placeholder="Paste your lecture notes, article excerpt, or upload a PDF document above..."
+                        className="w-full bg-transparent focus:outline-none p-4 sm:p-5 text-sm text-slate-900 placeholder:text-slate-400 leading-relaxed resize-y studio-scrollbar"
+                      />
+                      <div className="px-4 py-2.5 border-t border-slate-200/70 bg-slate-50/80 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500">
+                        <span>{wordCount.toLocaleString()} words</span>
+                        <span>
+                          {images.length > 0
+                            ? `${images.length} visual${images.length > 1 ? 's' : ''} ready`
+                            : 'Supports PDF, text & images'}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Attached Image Previews */}
                   {images.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-xs font-medium text-slate-700">Attached Visuals</p>
-                      <div className="flex flex-wrap gap-2.5">
+                    <div className="space-y-2.5 pt-1">
+                      <p className="text-xs font-semibold text-slate-700">
+                        Attached Visual References ({images.length}/10)
+                      </p>
+                      <div className="flex flex-wrap gap-3">
                         {images.map((img, idx) => (
                           <div
                             key={`${img.name || 'img'}-${idx}`}
-                            className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 group"
+                            className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 group"
                           >
                             <img
                               src={img.data}
@@ -763,7 +909,7 @@ export default function App() {
                               type="button"
                               onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
                               aria-label="Remove attachment"
-                              className="absolute inset-0 bg-slate-950/60 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
+                              className="absolute inset-0 bg-slate-950/65 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
                             >
                               <X className="w-4 h-4" />
                             </button>
@@ -772,95 +918,144 @@ export default function App() {
                       </div>
                     </div>
                   )}
-                </div>
+                </section>
 
-                {/* Right 5 cols: Production Configuration & Submit */}
+                {/* Right 5 Cols: Broadcast Production Console */}
                 <div className="lg:col-span-5 space-y-6">
-                  <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-6">
+                  <section className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-7 space-y-6 shadow-sm shadow-slate-900/[0.03]">
                     <div>
-                      <h2 className="text-base font-semibold text-slate-900">Production Settings</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Choose language and target episode length
+                      <h2 className="font-display text-xl font-semibold text-slate-900">
+                        Broadcast Console
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Configure spoken language and episode runtime
                       </p>
                     </div>
 
-                    {/* Language Selector */}
+                    {/* Multilingual Script Tiles */}
                     <div className="space-y-2.5">
-                      <span className="block text-xs font-medium text-slate-700">Language</span>
-                      <div className="grid grid-cols-2 gap-2">
-                        {LANGUAGES.map((lang) => {
-                          const active = language === lang;
+                      <span className="block text-xs font-semibold text-slate-700">
+                        Spoken Language
+                      </span>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {LANGUAGE_OPTIONS.map((opt) => {
+                          const active = language === opt.value;
                           return (
                             <button
-                              key={lang}
+                              key={opt.value}
                               type="button"
-                              onClick={() => setLanguage(lang)}
-                              className={`px-3.5 py-2.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                              onClick={() => setLanguage(opt.value)}
+                              className={`p-3.5 rounded-2xl text-left border transition-all duration-150 cursor-pointer flex items-center justify-between gap-2 ${
                                 active
-                                  ? 'bg-slate-900 border-slate-900 text-white'
-                                  : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                                  ? 'bg-[#0b1120] border-[#0b1120] text-white shadow-sm'
+                                  : 'bg-slate-50/70 border-slate-200/90 text-slate-800 hover:bg-white hover:border-slate-300'
                               }`}
                             >
-                              {lang}
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold truncate">{opt.subtitle}</p>
+                                <p
+                                  className={`text-xs mt-0.5 truncate ${
+                                    active ? 'text-blue-300' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {opt.nativeScript}
+                                </p>
+                              </div>
+                              {active && <Check className="w-4 h-4 text-blue-400 shrink-0" />}
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    {/* Duration Selector */}
+                    {/* Episode Runtime Selector */}
                     <div className="space-y-2.5">
-                      <span className="block text-xs font-medium text-slate-700">
-                        Target Duration
+                      <span className="block text-xs font-semibold text-slate-700">
+                        Episode Runtime
                       </span>
-                      <div className="grid grid-cols-3 gap-2">
-                        {DURATIONS.map((dur) => {
-                          const active = duration === dur;
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {DURATION_OPTIONS.map((opt) => {
+                          const active = duration === opt.value;
                           return (
                             <button
-                              key={dur}
+                              key={opt.value}
                               type="button"
-                              onClick={() => setDuration(dur)}
-                              className={`px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                              onClick={() => setDuration(opt.value)}
+                              className={`px-3 py-3 rounded-2xl text-center border transition-all duration-150 cursor-pointer ${
                                 active
-                                  ? 'bg-slate-900 border-slate-900 text-white'
-                                  : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                                  ? 'bg-[#0b1120] border-[#0b1120] text-white shadow-sm'
+                                  : 'bg-slate-50/70 border-slate-200/90 text-slate-800 hover:bg-white hover:border-slate-300'
                               }`}
                             >
-                              {dur.replace(' Minutes', ' min')}
+                              <p className="text-sm font-semibold tabular-nums whitespace-nowrap">
+                                {opt.shortLabel}
+                              </p>
+                              <p
+                                className={`text-[11px] font-mono tabular-nums mt-0.5 whitespace-nowrap ${
+                                  active ? 'text-slate-300' : 'text-slate-400'
+                                }`}
+                              >
+                                {opt.wordEstimate.replace(' words', 'w')}
+                              </p>
                             </button>
                           );
                         })}
+                      </div>
+                    </div>
+
+                    {/* Studio Host Pairing Preview */}
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 flex items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-lg bg-blue-700 text-white font-mono text-[11px] font-semibold flex items-center justify-center shrink-0">
+                          E
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 truncate">Expert</p>
+                          <p className="text-[11px] text-slate-500">Kore voice</p>
+                        </div>
+                      </div>
+                      <span className="text-slate-300 font-mono text-[11px]">×</span>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-lg bg-slate-800 text-white font-mono text-[11px] font-semibold flex items-center justify-center shrink-0">
+                          S
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 truncate">Student</p>
+                          <p className="text-[11px] text-slate-500">Puck voice</p>
+                        </div>
                       </div>
                     </div>
 
                     {/* Live Instant-Cache Match Callout */}
                     {matchingCachedEpisode && (
-                      <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+                      <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
                         <div className="flex items-center gap-2 text-emerald-900 text-xs font-semibold">
-                          <Zap className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                          <span>Found in your saved library</span>
+                          <Zap className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>Saved episode ready for instant replay</span>
                         </div>
                         <p className="text-xs text-emerald-800 leading-relaxed">
-                          You already generated{' '}
-                          <span className="font-semibold">"{matchingCachedEpisode.topic}"</span>{' '}
-                          from this exact content. Opening it now uses your saved dialogue, quiz,
-                          and audio with zero wait.
+                          <span className="font-semibold">"{matchingCachedEpisode.topic}"</span> is
+                          already archived from this exact content. Opening it restores your script,
+                          quiz, and audio immediately.
                         </p>
                       </div>
                     )}
 
-                    {/* Primary Submit Action */}
+                    {/* Primary Studio Action Button */}
                     <button
                       type="button"
                       onClick={() => void handleGenerate(false)}
                       disabled={status === 'generating' || isReadingPdf}
-                      className="w-full py-3.5 px-5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                      className={`w-full py-4 px-5 rounded-2xl font-semibold text-sm transition-all duration-150 flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-65 ${
+                        matchingCachedEpisode
+                          ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-md shadow-emerald-900/15'
+                          : 'bg-blue-700 hover:bg-blue-800 text-white shadow-md shadow-blue-900/20'
+                      }`}
                     >
                       {status === 'generating' ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                          <span>{statusMessage || 'Generating episode...'}</span>
+                          <span>{statusMessage || 'Producing episode...'}</span>
                         </>
                       ) : matchingCachedEpisode ? (
                         <>
@@ -870,87 +1065,72 @@ export default function App() {
                       ) : (
                         <>
                           <Mic2 className="w-4 h-4 shrink-0" />
-                          <span>Generate Episode</span>
+                          <span>Produce Podcast Episode</span>
                         </>
                       )}
                     </button>
-                  </div>
+                  </section>
 
-                  {/* Quick Recent History Hint when user has episodes */}
+                  {/* Recent Library Quick Resume Shelf */}
                   {episodes.length > 0 && (
-                    <div className="px-1 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs text-slate-500">
-                        <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between px-1 text-xs text-slate-500">
+                        <span className="font-semibold text-slate-700 flex items-center gap-1.5">
                           <History className="w-3.5 h-3.5" />
-                          Jump back in
+                          Recent Episodes
                         </span>
-                        <span className="font-mono tabular-nums">
-                          {episodes.length} total
-                        </span>
+                        <span className="font-mono tabular-nums">{episodes.length} saved</span>
                       </div>
-                      <div className="divide-y divide-slate-200/80 border border-slate-200 rounded-xl bg-white overflow-hidden">
+
+                      <div className="bg-white border border-slate-200/90 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
                         {episodes.slice(0, 3).map((ep) => (
                           <button
                             key={ep.id}
                             type="button"
                             onClick={() => void openStoredEpisode(ep, { fromCacheMatch: false })}
-                            className="w-full px-4 py-3 text-left hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                            className="group w-full px-4 py-3.5 text-left hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 cursor-pointer"
                           >
                             <div className="min-w-0">
-                              <p className="text-xs font-semibold text-slate-900 truncate">
+                              <p className="text-xs font-semibold text-slate-900 truncate group-hover:text-blue-700 transition-colors">
                                 {ep.topic}
                               </p>
-                              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                                {ep.language} · {ep.durationTarget}
-                                {ep.sourceFileName ? ` · ${ep.sourceFileName}` : ''}
-                              </p>
+                              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 truncate">
+                                <span>{ep.language}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{ep.durationTarget}</span>
+                                {ep.hasAudio && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="inline-flex items-center gap-0.5 text-emerald-700 font-medium">
+                                      <Headphones className="w-3 h-3" />
+                                      WAV
+                                    </span>
+                                  </>
+                                )}
+                              </div>
                             </div>
-                            <span className="text-xs font-medium text-blue-700 shrink-0">
-                              Open
-                            </span>
+                            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-blue-700 transition-colors shrink-0" />
                           </button>
                         ))}
                       </div>
-                    </div>
+                    </section>
                   )}
                 </div>
               </div>
             </div>
           ) : (
-            /* SAVED / GENERATED EPISODE STUDIO VIEW */
-            <div className="space-y-8">
-              {/* Episode Header & Unboxed Metadata */}
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
-                  <span className="font-medium text-slate-700">{activeEpisode.language}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{activeEpisode.durationTarget}</span>
-                  {activeEpisode.sourceFileName && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="truncate max-w-xs">{activeEpisode.sourceFileName}</span>
-                    </>
-                  )}
-                  <span aria-hidden="true">·</span>
-                  {loadedFromCache ? (
-                    <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Loaded instantly from your saved library
-                    </span>
-                  ) : (
-                    <span>Saved to your library</span>
-                  )}
-                </div>
-
-                <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.5rem] font-semibold tracking-tight text-slate-900 leading-[1.12] [text-wrap:balance] max-w-4xl">
-                  {activeEpisode.topic}
-                </h1>
-              </div>
-
-              {/* Studio Broadcast Audio Deck */}
+            /* =====================================================
+               OUTPUT INTERFACE: BROADCAST EPISODE STUDIO
+               ===================================================== */
+            <div className="space-y-7">
+              {/* Unified Broadcast Stage + Audio Deck Hero */}
               <AudioDeck
                 audioUrl={audioUrl}
                 topic={activeEpisode.topic}
+                language={activeEpisode.language}
+                durationTarget={activeEpisode.durationTarget}
+                sourceFileName={activeEpisode.sourceFileName}
+                loadedFromCache={loadedFromCache}
                 isLoadingAudio={isAudioLoading}
                 loadingLabel={audioLoadingLabel}
                 onDownload={handleDownloadAudio}
@@ -961,15 +1141,15 @@ export default function App() {
                 }}
               />
 
-              {/* Segmented View Controls: Dialogue & Quiz vs Saved Source Material */}
-              <div className="flex items-center justify-between gap-4 border-b border-slate-200 pb-3">
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl">
+              {/* Segmented Workspace Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200/90 rounded-xl shadow-xs">
                   <button
                     type="button"
                     onClick={() => setActiveTab('episode')}
                     className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       activeTab === 'episode'
-                        ? 'bg-white text-slate-900 shadow-xs'
+                        ? 'bg-[#0b1120] text-white'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -980,7 +1160,7 @@ export default function App() {
                     onClick={() => setActiveTab('source')}
                     className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       activeTab === 'source'
-                        ? 'bg-white text-slate-900 shadow-xs'
+                        ? 'bg-[#0b1120] text-white'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -988,17 +1168,58 @@ export default function App() {
                   </button>
                 </div>
 
-                <span className="hidden sm:inline font-mono text-xs text-slate-400 tabular-nums">
-                  {activeEpisode.script.length} dialogue turns · {activeEpisode.quiz.length}{' '}
-                  questions
-                </span>
+                <div className="flex items-center gap-3 text-xs text-slate-500">
+                  <span className="hidden sm:inline font-mono tabular-nums">
+                    {activeEpisode.script.length} dialogue turns · {activeEpisode.quiz.length}{' '}
+                    questions
+                  </span>
+                  {activeTab === 'episode' ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText('transcript')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {copiedTarget === 'transcript' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          Copied script
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Copy script
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    activeEpisode.sourceText && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyText('source')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {copiedTarget === 'source' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            Copied notes
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            Copy notes
+                          </>
+                        )}
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
 
               {activeTab === 'episode' ? (
-                <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-                  {/* Dialogue Script Column */}
+                <div className="grid lg:grid-cols-12 gap-8 items-start">
+                  {/* Editorial Dialogue Transcript Column */}
                   <section className="lg:col-span-7 space-y-5">
-                    <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200/90 rounded-2xl px-5 py-4">
                       <div>
                         <h2 className="font-display text-xl font-semibold text-slate-900">
                           Podcast Transcript
@@ -1007,33 +1228,66 @@ export default function App() {
                           Two-speaker discussion between Expert and Student
                         </p>
                       </div>
+
+                      {/* Functional Speaker Filter Controls */}
+                      <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                        {(['all', 'expert', 'student'] as const).map((filterKey) => (
+                          <button
+                            key={filterKey}
+                            type="button"
+                            onClick={() => setSpeakerFilter(filterKey)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer capitalize whitespace-nowrap ${
+                              speakerFilter === filterKey
+                                ? 'bg-white text-slate-900 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {filterKey}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
-                    <div className="space-y-4">
-                      {activeEpisode.script.map((turn, idx) => {
+                    <div className="space-y-3.5">
+                      {filteredScript.map((turn, idx) => {
                         const isExpert = turn.speaker.toLowerCase() === 'expert';
                         return (
                           <article
                             key={`${activeEpisode.id}-turn-${idx}`}
-                            className={`rounded-2xl p-5 sm:p-6 border ${
+                            className={`rounded-2xl p-5 sm:p-6 border transition-colors ${
                               isExpert
-                                ? 'bg-white border-slate-200'
-                                : 'bg-slate-100/70 border-slate-200/80'
+                                ? 'bg-white border-slate-200/90'
+                                : 'bg-[#eef2f7]/90 border-slate-200/80'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2 mb-2">
-                              <span
-                                className={`text-xs font-semibold ${
-                                  isExpert ? 'text-blue-700' : 'text-slate-700'
-                                }`}
-                              >
-                                {turn.speaker}
-                              </span>
+                            <div className="flex items-center justify-between gap-3 mb-3">
+                              <div className="flex items-center gap-2.5">
+                                <span
+                                  className={`w-7 h-7 rounded-lg font-mono text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+                                    isExpert
+                                      ? 'bg-blue-700 text-white'
+                                      : 'bg-[#0b1120] text-white'
+                                  }`}
+                                >
+                                  {isExpert ? 'E' : 'S'}
+                                </span>
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    isExpert ? 'text-blue-800' : 'text-slate-800'
+                                  }`}
+                                >
+                                  {turn.speaker}
+                                </span>
+                                <span className="text-[11px] text-slate-400">
+                                  {isExpert ? 'Host · Kore' : 'Co-host · Puck'}
+                                </span>
+                              </div>
                               <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                                 {String(idx + 1).padStart(2, '0')}
                               </span>
                             </div>
-                            <p className="text-sm sm:text-[15px] text-slate-800 leading-relaxed">
+
+                            <p className="text-sm sm:text-[15px] text-slate-800 leading-[1.7] max-w-[68ch]">
                               {turn.dialogue}
                             </p>
                           </article>
@@ -1042,25 +1296,24 @@ export default function App() {
                     </div>
                   </section>
 
-                  {/* Interactive Assessment Column */}
+                  {/* Sticky Interactive Assessment Column */}
                   <section className="lg:col-span-5 lg:sticky lg:top-20">
-                    <QuizPanel
-                      questions={activeEpisode.quiz}
-                      episodeId={activeEpisode.id}
-                    />
+                    <QuizPanel questions={activeEpisode.quiz} episodeId={activeEpisode.id} />
                   </section>
                 </div>
               ) : (
-                /* Saved Source Material View */
-                <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
-                    <div className="flex items-center gap-2.5">
-                      <BookOpen className="w-5 h-5 text-blue-700" />
+                /* Saved Source Material Viewer */
+                <section className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-8 space-y-5 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-200/80">
+                    <div className="flex items-center gap-3">
+                      <span className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/70 text-blue-700 flex items-center justify-center shrink-0">
+                        <BookOpen className="w-5 h-5" />
+                      </span>
                       <div>
                         <h2 className="font-display text-lg font-semibold text-slate-900">
                           {activeEpisode.sourceFileName || 'Submitted Study Notes'}
                         </h2>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-500 mt-0.5">
                           Source type: {activeEpisode.sourceType}
                           {activeEpisode.imageCount > 0
                             ? ` · ${activeEpisode.imageCount} attached image${
@@ -1071,12 +1324,12 @@ export default function App() {
                       </div>
                     </div>
                     <span className="font-mono text-xs text-slate-400 tabular-nums">
-                      Hash: {activeEpisode.contentHash.slice(0, 12)}
+                      Digest: {activeEpisode.contentHash.slice(0, 12)}
                     </span>
                   </div>
 
                   {activeEpisode.sourceText ? (
-                    <pre className="whitespace-pre-wrap font-sans text-sm text-slate-700 leading-relaxed max-h-[600px] overflow-y-auto studio-scrollbar">
+                    <pre className="whitespace-pre-wrap font-sans text-sm text-slate-700 leading-[1.75] max-h-[620px] overflow-y-auto studio-scrollbar">
                       {activeEpisode.sourceText}
                     </pre>
                   ) : (
